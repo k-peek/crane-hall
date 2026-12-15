@@ -1,7 +1,7 @@
-import {simulation} from './simulation.js?v=e39e12e01831';
-import {renderer} from './render.js?v=e39e12e01831';
+import {simulation} from './simulation.js?v=faecceda1791';
+import {renderer} from './render.js?v=faecceda1791';
 
-import {settings} from './settings.js?v=e39e12e01831';
+import {settings} from './settings.js?v=faecceda1791';
 
 const $=id=>document.getElementById(id);
 const canvas=$('scene'), dialog=$('controls'), menu=$('views'), graphics=$('graphics');
@@ -325,7 +325,7 @@ async function start() {
   if(!gl)throw Error('WebGL 2 is required. Try a recent browser with graphics acceleration enabled.');
   let received=0;
   async function asset(file,compressed=false){
-    const resp=await fetch('./'+file+'?v=e39e12e01831');
+    const resp=await fetch('./'+file+'?v=faecceda1791');
     if(!resp.ok)throw Error(file+' '+resp.status);
     const body=resp.body.pipeThrough(new TransformStream({
       transform(chunk,controller) {

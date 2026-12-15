@@ -1,9 +1,9 @@
 // These controls only configure the browser renderer. A fixed size is never
 // silently rescaled by the adaptive budget. Preserve the viewport aspect ratio.
 const $=id=>document.getElementById(id);
-const key='crane-hall.graphics.v1';
+const key='crane-hall.graphics.v2';
 const defaults={
-  resolution:'auto',fps:true,wetFloor:true,exposure:0,
+  resolution:'native',fps:true,wetFloor:true,exposure:0,
   shadows:2048,reflections:'balanced',filtering:4,normals:true,workLights:true,
   ao:true,bloom:true,fxaa:true
 };
@@ -14,7 +14,15 @@ const presets={
 };
 
 function saved() {
-  try {return JSON.parse(localStorage.getItem(key))||{}} catch {return {}}
+  try {
+    const current=localStorage.getItem(key);
+    if(current)return JSON.parse(current)||{};
+    // Old builds saved the default Auto mode even if only FPS changed.
+    // Migrate that default, retaining any explicit fixed-size selection.
+    const old=JSON.parse(localStorage.getItem('crane-hall.graphics.v1'))||{};
+    if(old.resolution==='auto')delete old.resolution;
+    return old;
+  } catch {return {}}
 }
 
 export function settings(gl,canvas,dirty,dry) {
@@ -38,18 +46,20 @@ export function settings(gl,canvas,dirty,dry) {
     const autoPixels=w<750?1050000:2073600;
     const limit=Math.min(maxEdge/Math.max(w,h),Math.sqrt(12582912/(w*h)));
     const auto=size(Math.min(limit,dpr,Math.sqrt(autoPixels/(w*h))));
-    sizes=new Map([['auto',auto]]);
+    const nativeScale=Math.min(dpr,maxEdge/Math.max(w,h));
+    const nativeSize=size(nativeScale);
+    sizes=new Map([['native',nativeSize],['auto',auto]]);
     const el=$('resolution');
-    el.replaceChildren(new Option('Auto · adaptive','auto'));
+    const label=nativeScale<dpr?'Device limit':'Native';
+    el.replaceChildren(new Option(label+' · '+nativeSize.join(' × '),'native'),new Option('Auto · adaptive','auto'));
     function option(value,ratio,label) {
       if (ratio>limit+.0001) return;
       const dims=size(ratio);
       sizes.set(value,dims);
       el.add(new Option(label+dims.join(' × '),value));
     }
-    option('native',dpr,'Native · ');
     for(const edge of [540,720,900,1080,1440,2160]) option(String(edge),edge/Math.min(w,h),'');
-    if (!sizes.has(prefs.resolution)) prefs.resolution='auto';
+    if (!sizes.has(prefs.resolution)) prefs.resolution='native';
     el.value=prefs.resolution;
     scale=1;measureReset();
   }
