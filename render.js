@@ -1,4 +1,4 @@
-import * as source from './programs.js?v=ca5c3091241b';
+import * as source from './programs.js?v=e39e12e01831';
 
 function program(gl, vertex, fragment) {
   const p = gl.createProgram();
@@ -61,7 +61,6 @@ function target(gl, w, h, z=true, shadow=false) {
 async function maps(gl, bytes, count, progress) {
   const data=new DataView(bytes);
   if (data.getUint32(0,true)!==count) throw Error('Mismatched maps');
-  const ext=gl.getExtension('EXT_texture_filter_anisotropic');
   const layers=[], t=gl.TEXTURE_2D_ARRAY;
   let start=12;
   for (const plane of [0,1]) {
@@ -70,7 +69,6 @@ async function maps(gl, bytes, count, progress) {
     bind(gl,0,obj,t);
     gl.texStorage3D(t,1+Math.log2(edge),plane?gl.RGBA8:gl.SRGB8_ALPHA8,edge,edge,count);
     gl.texParameteri(t,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
-    if (ext) gl.texParameterf(t,ext.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(4,gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
     for (let base=0;base<count;base+=4) {
       const group=[];
       for(let i=base; i<Math.min(count,base+4); i++) {
@@ -190,7 +188,8 @@ export async function renderer(gl, scene, images, capacity, progress) {
   const z=program(gl,source.depthVertex,source.depth);
   const glow=program(gl,source.quad,source.glow);
   const resolve=program(gl,source.quad,source.resolve);
-  const shadow=target(gl,2048,2048,true,true);
+  const ext=gl.getExtension('EXT_texture_filter_anisotropic');
+  let filtering=0;
   const black=texture(gl,1,1,gl.RGBA8,gl.NEAREST);
   const surfaces={};
   for (const [p,names] of [[solid,['palettes','materials','colourMaps','detailMaps','shadowMap','floorView','wallView']],
@@ -198,35 +197,52 @@ export async function renderer(gl, scene, images, capacity, progress) {
     p.use();
     names.forEach((name,i)=>gl.uniform1i(p[name],i));
   }
-  function resize(w,h) {
-    if (surfaces.primary?.w===w && surfaces.primary?.h===h) return;
-    for (const f of Object.values(surfaces)) f.close();
-    surfaces.primary=target(gl,w,h);
-    surfaces.floor=target(gl,Math.ceil(w*.53),Math.ceil(h*.53));
-    surfaces.wall=target(gl,Math.ceil(w*.73),Math.ceil(h*.73));
-    surfaces.small=target(gl,Math.ceil(w/4),Math.ceil(h/4),false);
-    surfaces.wide=target(gl,Math.ceil(w/16),Math.ceil(h/16),false);
+  // Keep matching targets across frames. Drop both the pass and its memory
+  // when disabled. The depth sampler still needs a complete 1x1 texture.
+  function ensure(key,w,h,depth=true,shadow=false) {
+    const old=surfaces[key];
+    if (old && old.w===w && old.h===h) return old;
+    old?.close();
+    return surfaces[key]=w&&h ? target(gl,w,h,depth,shadow) : null;
   }
   const drawQuad=()=>gl.drawArrays(gl.TRIANGLES,0,3);
-  function draw(s,w,h) {
-    resize(w,h);
-    const {primary,floor,wall,small,wide}=surfaces;
+  function draw(s,w,h,options) {
     const sunLength=Math.hypot(...s.sun);
     const sun=s.sun.map(a=>a/sunLength);
     const vp=shadowMatrix(s,sun);
-    const mirror=s.view===8 && !!s.ids[16*s.mirror+13];
+    const mirrors=options.reflections!=='off';
+    const mirror=mirrors && s.view===8 && !!s.ids[16*s.mirror+13];
     const wet=s.wet && s.view!==6;
     const mirrorX=s.instances[16*s.mirror+9];
+    const full=options.reflections==='full', half=options.reflections==='low';
+    const groundScale=mirrors && wet ? (full?1:half?.5:.53) : 0;
+    const wallScale=mirror ? (full?1:half?.5:.73) : 0;
+    const size=options.shadows||1;
+    const shadow=ensure('shadow',size,size,true,true);
+    const primary=ensure('primary',w,h);
+    const floor=ensure('floor',Math.ceil(w*groundScale),Math.ceil(h*groundScale));
+    const wall=ensure('wall',Math.ceil(w*wallScale),Math.ceil(h*wallScale));
+    const small=ensure('small',options.bloom?Math.ceil(w/4):0,Math.ceil(h/4),false);
+    const wide=ensure('wide',options.bloom?Math.ceil(w/16):0,Math.ceil(h/16),false);
+    if (ext && filtering!==options.filtering) {
+      filtering=options.filtering;
+      for (const table of [albedo,detail]) {
+        bind(gl,0,table,gl.TEXTURE_2D_ARRAY);
+        gl.texParameterf(gl.TEXTURE_2D_ARRAY,ext.TEXTURE_MAX_ANISOTROPY_EXT,filtering);
+      }
+    }
     models.upload(s);
-    z.use();
-    gl.uniformMatrix4fv(z.shadowVP,false,vp);
-    gl.enable(gl.DEPTH_TEST);
-    gl.enable(gl.POLYGON_OFFSET_FILL);
-    gl.polygonOffset(1.3,2);
-    shadow.use();
-    gl.clear(gl.DEPTH_BUFFER_BIT);
-    if(s.view!==6) models.draw(z,'depth',s.view);
-    gl.disable(gl.POLYGON_OFFSET_FILL);
+    if(options.shadows && s.view!==6) {
+      z.use();
+      gl.uniformMatrix4fv(z.shadowVP,false,vp);
+      gl.enable(gl.DEPTH_TEST);
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(1.3,2);
+      shadow.use();
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      models.draw(z,'depth',s.view);
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+    }
 
     bind(gl,1,models.material);
     bind(gl,2,albedo,gl.TEXTURE_2D_ARRAY);
@@ -242,6 +258,9 @@ export async function renderer(gl, scene, images, capacity, progress) {
       gl.uniform1f(p.time,s.time);
     }
     gl.uniform1i(solid.wet,wet);
+    gl.uniform1i(solid.shadows,options.shadows>0);
+    gl.uniform1i(solid.floorMirror,!!floor);
+    gl.uniform1i(solid.normalMaps,options.normals);
     gl.uniform1i(solid.mirror,mirror);
     gl.uniform1i(solid.bay,s.view===7);
     gl.uniform1i(solid.booth,s.view===6);
@@ -249,7 +268,7 @@ export async function renderer(gl, scene, images, capacity, progress) {
     gl.uniform2f(solid.viewport,w,h);
     // Set up the full work-light rig and lead helmet. Extra workers' tiny
     // emitters use the glow pass instead of growing the per-pixel loop.
-    gl.uniform1i(solid.lightCount,Math.min(44,s.lights.length/12));
+    gl.uniform1i(solid.lightCount,options.workLights?Math.min(44,s.lights.length/12):0);
     gl.uniform4fv(solid.lights,s.lights,0,Math.min(132*4,s.lights.length));
     function scenePass(dest,clip,pass) {
       dest.use();
@@ -263,30 +282,35 @@ export async function renderer(gl, scene, images, capacity, progress) {
       gl.uniform4fv(solid.plane,clip);
       models.draw(solid,pass,s.view);
     }
-    if (wet) scenePass(floor,[0,1,0,-.014],'floor');
+    if (floor) scenePass(floor,[0,1,0,-.014],'floor');
     if (mirror) scenePass(wall,[1,0,0,-mirrorX-.001],'wall');
-    if (wet) bind(gl,5,floor.color);
+    if (floor) bind(gl,5,floor.color);
     if (mirror) bind(gl,6,wall.color);
     scenePass(primary,[0,0,0,0],'primary');
 
     gl.disable(gl.DEPTH_TEST);
-    glow.use();
-    small.use();
-    bind(gl,0,primary.color);
-    gl.uniform1f(glow.scale,0);
-    drawQuad();
-    wide.use();
-    bind(gl,0,small.color);
-    gl.uniform1f(glow.scale,1.39);
-    drawQuad();
+    if (options.bloom) {
+      glow.use();
+      small.use();
+      bind(gl,0,primary.color);
+      gl.uniform1f(glow.scale,0);
+      drawQuad();
+      wide.use();
+      bind(gl,0,small.color);
+      gl.uniform1f(glow.scale,1.39);
+      drawQuad();
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
     gl.viewport(0,0,gl.drawingBufferWidth,gl.drawingBufferHeight);
     resolve.use();
-    gl.uniform1f(resolve.exposure,1.17+.45*s.night);
+    gl.uniform1i(resolve.useAO,options.ao);
+    gl.uniform1i(resolve.useBloom,options.bloom);
+    gl.uniform1i(resolve.useFXAA,options.fxaa);
+    gl.uniform1f(resolve.exposure,(1.17+.45*s.night)*2**options.exposure);
     gl.uniform1f(resolve.lens,s.camera[3]);
     bind(gl,0,primary.color);
-    bind(gl,1,small.color);
-    bind(gl,2,wide.color);
+    bind(gl,1,small?.color||black);
+    bind(gl,2,wide?.color||black);
     bind(gl,3,primary.depth);
     drawQuad();
   }

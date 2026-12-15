@@ -5,20 +5,22 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#101317">
 <meta name="description" content="An interactive robot workshop. Follow the inspector, see the moving gantry, or break open the transfer bay. Running in your browser with Odin and WebAssembly.">
-<meta property="og:title" content="Crane Hall · Enigmatic">
+<meta property="og:title" content="Crane Hall">
 <meta property="og:description" content="Move through a working machine hall in real time. Meet the crew and open a route through the transfer bay.">
-<link rel="icon" type="image/svg+xml" href="./icon.svg">
-<link rel="stylesheet" href="./style.css?v=ca5c3091241b">
-<title>Crane Hall · Enigmatic</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./style.css?v=e39e12e01831">
+<title>Crane Hall</title>
 </head>
 <body>
 <canvas id="scene" tabindex="0" aria-label="Interactive Crane Hall. Drag to look around. Move with W, A, S and D. Press the question mark key for controls."></canvas>
 <main id="hud" hidden>
   <header>
-    <div class="brand"><img src="./icon.svg" alt=""><div><small>ENIGMATIC</small><h1>Crane Hall</h1></div></div>
+    <div class="brand"><h1>Crane Hall</h1>
+      <span id="counter"><b id="counterValue">–</b> <span id="counterUnit">FPS</span></span>
+    </div>
     <div class="bar tools">
       <button id="light" aria-label="Switch to night" title="Switch to night (N)"></button>
-      <button id="share" aria-label="Copy link" title="Copy link to this view"></button>
+      <button id="settings" aria-label="Settings" aria-haspopup="dialog" title="Settings (G)"></button>
       <button id="help" aria-label="Controls" title="Controls (?)"></button>
       <button id="full" aria-label="Full screen" title="Full screen (F)"></button>
     </div>
@@ -28,7 +30,7 @@
     <div class="bar actions">
       <button id="play" title="Pause (Space)" aria-label="Pause"></button>
       <span class="rule"></span>
-      <label class="picker" id="cueLabel"><span id="cueIcon"></span><select id="cue" aria-label="Robot animation">
+      <label class="picker" id="cueLabel"><select id="cue" aria-label="Robot animation">
         <option value="1">Standby</option><option value="0">Patrol</option><option value="2">Inspect</option><option value="3">Dance</option><option value="4">Idle</option>
       </select></label>
       <button id="closeup" title="Close-up (C)" aria-label="Close-up"></button>
@@ -65,7 +67,6 @@
 </main>
 <button id="reveal" hidden aria-label="Show controls" title="Show controls (H)"></button>
 <aside id="splash">
-  <img src="./icon.svg" alt="" width="54" height="54">
   <h2>Crane Hall</h2>
   <progress id="load" aria-label="Loading Crane Hall" max="100" value="0"></progress>
   <p id="status" role="status">Starting the workshop…</p>
@@ -86,11 +87,54 @@
     <dt>Change view</dt><dd>1 – 9, 0</dd>
     <dt>Next action</dt><dd>X</dd>
     <dt>Night / wet floor</dt><dd>N &nbsp; / &nbsp; R</dd>
+    <dt>Settings</dt><dd>G</dd>
     <dt>Hide controls</dt><dd>H</dd>
   </dl>
-  <label class="quality">Render quality<select id="quality"><option value="auto">Automatic</option><option value="low">Performance</option><option value="high">High</option></select></label>
   <p class="about">Odin · WebAssembly · WebGL 2 <a href="./credits.html" target="_blank" rel="noopener">Credits ↗</a></p>
 </dialog>
-<script type="module" src="./main.js?v=ca5c3091241b"></script>
+<dialog id="graphics" aria-labelledby="settingsTitle">
+  <div class="panelHead">
+    <div class="panelTitle"><h2 id="settingsTitle">Settings</h2>
+      <button id="closeSettings" title="Close settings (Esc)" aria-label="Close settings" autofocus></button>
+    </div>
+    <div class="readings">
+      <div><small>FPS</small><output aria-live="off" id="rate">–</output></div>
+      <div><small>FRAME TIME</small><output aria-live="off" id="frameTime">–</output></div>
+      <div><small>RENDER SIZE</small><output id="renderSize">–</output></div>
+    </div>
+  </div>
+  <div class="panelBody">
+    <h3>Display</h3>
+    <label class="setting"><span>Resolution</span><span class="field"><select id="resolution"></select></span></label>
+    <label class="setting"><span>Show FPS</span><input type="checkbox" role="switch" id="fps"></label>
+    <h3>Graphics <span id="custom" hidden>Custom</span></h3>
+    <div class="presets" role="group" aria-label="Quality presets">
+      <button id="fast" data-preset="fast">Fast</button>
+      <button id="balanced" data-preset="balanced">Balanced</button>
+      <button id="quality" data-preset="quality">Quality</button>
+    </div>
+    <label class="setting"><span>Shadows</span><span class="field"><select id="shadows">
+      <option value="0">Off</option><option value="1024">1K</option>
+      <option value="2048">2K</option><option value="4096">4K</option>
+    </select></span></label>
+    <label class="setting"><span>Reflections</span><span class="field"><select id="reflections">
+      <option value="off">Off</option><option value="low">Half resolution</option>
+      <option value="balanced">Balanced</option><option value="full">Full resolution</option>
+    </select></span></label>
+    <label class="setting"><span>Texture filtering</span><span class="field"><select id="filtering">
+      <option value="1">Trilinear</option><option value="2">2× anisotropic</option>
+      <option value="4">4× anisotropic</option><option value="8">8× anisotropic</option><option value="16">16× anisotropic</option>
+    </select></span></label>
+    <label class="setting"><span>Normal maps</span><input type="checkbox" role="switch" id="normals"></label>
+    <label class="setting"><span>Work lights</span><input type="checkbox" role="switch" id="workLights"></label>
+    <label class="setting"><span>Wet floor</span><input type="checkbox" role="switch" id="wetFloor"></label>
+    <label class="setting"><span>Ambient occlusion</span><input type="checkbox" role="switch" id="ao"></label>
+    <label class="setting"><span>Bloom</span><input type="checkbox" role="switch" id="bloom"></label>
+    <label class="setting"><span>Anti-aliasing <em>FXAA</em></span><input type="checkbox" role="switch" id="fxaa"></label>
+    <label class="setting"><span>Exposure</span><input type="range" min="-1.5" max="1.5" value="0" step=".1" id="exposure"><output id="ev">0 EV</output></label>
+  </div>
+  <div class="panelFoot"><button id="defaults">Restore defaults</button><button id="done">Done</button></div>
+</dialog>
+<script type="module" src="./main.js?v=e39e12e01831"></script>
 </body>
 </html>

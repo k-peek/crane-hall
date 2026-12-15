@@ -141,6 +141,9 @@ uniform bool bay;
 uniform bool wet;
 uniform bool booth;
 uniform bool mirror;
+uniform bool floorMirror;
+uniform bool shadows;
+uniform bool normalMaps;
 in vec3 pos;
 in vec3 norm;
 in vec2 st;
@@ -149,6 +152,7 @@ flat in int suit;
 out vec4 result;
 
 float visibility(vec3 ng) {
+  if (!shadows) return 1.;
   vec4 p=shadowVP*vec4(pos+ng*(bay?.007:.021),1.);
   if (p.w<=0.) return 1.;
   vec3 q=.5+.5*p.xyz/p.w;
@@ -204,7 +208,7 @@ void main() {
     rough*=b.b;
     vec3 t=px*dy.y-py*dx.y;
     t-=ng*dot(t,ng);
-    if (dot(t,t)>1e-20) {
+    if (normalMaps && dot(t,t)>1e-20) {
       t=normalize(t)*sign(dx.x*dy.y-dx.y*dy.x);
       vec3 bitan=cross(ng,t);
       bitan*=sign(dot(bitan,py*dx.x-px*dy.x)*(dx.x*dy.y-dx.y*dy.x));
@@ -243,7 +247,7 @@ void main() {
   if (booth) ambient=vec3(.032);
   vec3 env=skylight(r)*mix(.67,.186,indoors)*(.58+.42*r.y);
   if (bay||booth) env*=.29;
-  if (mainPass && film>.01) {
+  if (mainPass && floorMirror && film>.01) {
     vec2 u=gl_FragCoord.xy/viewport;
     vec2 warp=(n.xz-ng.xz)*.066;
     vec3 reflectedColor=decode(texture(floorView,clamp(u+warp,0.,1.)).rgb);
@@ -304,6 +308,9 @@ uniform sampler2D smallGlow;
 uniform sampler2D wideGlow;
 uniform sampler2D zBuffer;
 uniform float exposure;
+uniform bool useAO;
+uniform bool useFXAA;
+uniform bool useBloom;
 uniform float lens;
 in vec2 tex;
 out vec4 result;
@@ -353,8 +360,10 @@ vec3 edgeAA(vec2 px) {
 }
 void main() {
   vec2 px=1./vec2(textureSize(src,0));
-  vec3 c=decode(edgeAA(px))*contact(px);
-  vec3 glow=decode(texture(smallGlow,tex).rgb)*.061+decode(texture(wideGlow,tex).rgb)*.145;
+  vec3 c=decode(useFXAA ? edgeAA(px) : texture(src,tex).rgb);
+  if(useAO) c*=contact(px);
+  vec3 glow=vec3(0.);
+  if(useBloom) glow=decode(texture(smallGlow,tex).rgb)*.061+decode(texture(wideGlow,tex).rgb)*.145;
   vec2 d=tex-.5;
   c=(c+glow)*exposure*(1.-.58*dot(d,d));
   c=max(c,vec3(0.));

@@ -1,17 +1,19 @@
-import {simulation} from './simulation.js?v=ca5c3091241b';
-import {renderer} from './render.js?v=ca5c3091241b';
+import {simulation} from './simulation.js?v=e39e12e01831';
+import {renderer} from './render.js?v=e39e12e01831';
+
+import {settings} from './settings.js?v=e39e12e01831';
 
 const $=id=>document.getElementById(id);
-const canvas=$('scene'), dialog=$('controls'), menu=$('views');
+const canvas=$('scene'), dialog=$('controls'), menu=$('views'), graphics=$('graphics');
 const cameras={inspector:8,gantry:0,crew:8,transfer:7,overhead:3,bench:1,loading:2,floor:5,street:4,booth:6};
 const buttons=[...document.querySelectorAll('button[data-shot]')];
 const params=new URLSearchParams(location.search);
 const valid=(key,items,base)=>items.includes(params.get(key))?params.get(key):base;
 let shot=valid('view',Object.keys(cameras),'inspector');
-let night=params.has('night'),wet=!params.has('dry'),close=params.has('close');
+let night=params.has('night'),close=params.has('close');
 let paused=matchMedia('(prefers-reduced-motion: reduce)').matches;
 let sim,render,gl,time=0,zoom=1,dirty=true,stopped=false;
-let then=0,frameAverage=0,frames=0,frameScale=1,hintTimer=0;
+let then=0,display,hintTimer=0;
 const keys=new Set();
 $('cue').value=valid('motion',['0','1','2','3','4'],shot==='crew'?'0':'1');
 $('workers').value=valid('count',['8','24','48','96'],'24');
@@ -26,7 +28,7 @@ const icons={
   light:'M21 14a9 9 0 01-11-11 9.4 9.4 0 1011 11Z',
   sun:'M7 12a5 5 0 1010 0 5 5 0 10-10 0 M12 1v2m0 18v2M1 12h2m18 0h2 M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4',
   help:'M2 12a10 10 0 1020 0 10 10 0 10-20 0 M9 9a3 3 0 115 2.25Q12 12 12 14 M12 17v.2',
-  share:'M8 9H5a2 2 0 00-2 2v9a1 1 0 001 1h16a1 1 0 001-1v-9a2 2 0 00-2-2h-3 M12 15V2m-5 5 5-5 5 5',
+  settings:'M10.2 2h3.6l.65 2.61 1.38.57 2.31-1.39 2.55 2.55-1.39 2.31.57 1.38L22 10.2v3.6l-2.61.65-.57 1.38 1.39 2.31-2.55 2.55-2.31-1.39-1.38.57L13.8 22h-3.6l-.65-2.61-1.38-.57-2.31 1.39-2.55-2.55 1.39-2.31-.57-1.38L2 13.8v-3.6l2.61-.65.57-1.38-1.39-2.31 2.55-2.55 2.31 1.39 1.38-.57Z M8.5 12a3.5 3.5 0 107 0 3.5 3.5 0 10-7 0',
   full:'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6',
   shrink:'M3 9h6V3m6 0v6h6m0 6h-6v6m-6 0v-6H3',
   pause:'M8 5v14M16 5v14',
@@ -43,7 +45,8 @@ const icons={
 function icon(name) {
   return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="'+(name==='pause'?3:1.8)+'" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+icons[name]+'"/></svg>';
 }
-for(const id of ['share','help','full','closeup','home','hide','reveal','dismiss']) $(id).innerHTML=icon(id);
+for(const id of ['settings','help','full','closeup','home','hide','reveal','dismiss']) $(id).innerHTML=icon(id);
+$('closeSettings').innerHTML=icon('dismiss');
 buttons.forEach((b,i)=>{
   b.dataset.key=(i+1)%10;
   if (i<4) b.insertAdjacentHTML('afterbegin',icon(b.dataset.shot));
@@ -74,7 +77,7 @@ function updateUI() {
   $('crewLabel').hidden=shot!=='crew';
   $('cardLabel').hidden=shot!=='booth';
   $('rain').hidden=actor||transfer||shot==='booth';
-  $('rain').innerHTML=icon('rain')+(wet?'Wet floor':'Dry floor');
+  $('rain').innerHTML=icon('rain')+(display.prefs.wetFloor?'Wet floor':'Dry floor');
   $('volume').hidden=$('break').hidden=!transfer;
   toggleButton('volume',soundOn?'volume':'mute',soundOn?'Mute sound':'Enable sound');
   toggleButton('play',paused?'play':'pause',paused?'Play':'Pause','Space');
@@ -101,9 +104,9 @@ function switchShot(next) {
       sim.reset();
       $('break').textContent='Open hatch';
     }
-    if (shot==='floor') wet=true;
+
     time=shot==='crew'?5:0;
-    frameAverage=0;frames=0;
+    display.measureReset();
   }
   home();
   updateUI();
@@ -123,8 +126,11 @@ function nextAction() {
     $('card').selectedIndex=($('card').selectedIndex+1)%3;dirty=true;
   } else toggleRain();
 }
-function togglePlay() {paused=!paused;then=0;updateUI();syncSound()}
-function toggleRain() {wet=!wet;updateUI();showHint(wet?'Wet floor':'Dry floor')}
+function togglePlay() {paused=!paused;then=0;display.measureReset();updateUI();syncSound()}
+function toggleRain() {
+  display.change({wetFloor:!display.prefs.wetFloor});
+  showHint(display.prefs.wetFloor?'Wet floor':'Dry floor');
+}
 function hide() {
   menuOpen(false);
   $('hud').hidden=!$('hud').hidden;
@@ -139,29 +145,24 @@ $('more').onclick=()=>menuOpen(menu.hidden);
 $('break').onclick=nextAction;
 $('closeup').onclick=()=>{close=!close;home();updateUI()};
 $('cue').onchange=()=>{time=0;home();if(paused)togglePlay()};
-$('workers').onchange=()=>{home();frames=0};
+$('workers').onchange=()=>{home();display.measureReset()};
 $('card').onchange=()=>{dirty=true};
-$('quality').onchange=()=>{frameScale=1;dirty=true;frames=0};
-$('share').onclick=async()=>{
-  const url=new URL(location.href);
-  url.search='';url.hash='';
-  const q=url.searchParams;
-  q.set('view',shot);
-  if (night) q.set('night','1');
-  if (!wet) q.set('dry','1');
-  if (shot==='inspector' || shot==='crew') q.set('motion',$('cue').value);
-  if (shot==='inspector' && close) q.set('close','1');
-  if (shot==='crew') q.set('count',$('workers').value);
-  if (shot==='booth') q.set('panel',$('card').value);
-  try {
-    await navigator.clipboard.writeText(url.href);
-    showHint('View link copied');
-  } catch {window.prompt('Copy this view link',url.href)}
+$('settings').onclick=()=>{
+  menuOpen(false);
+  keys.clear();
+  graphics.showModal();
 };
+$('closeSettings').onclick=$('done').onclick=()=>graphics.close();
+graphics.onclose=()=>{canvas.focus({preventScroll:true})};
 $('help').onclick=()=>{menuOpen(false);keys.clear();dialog.showModal();syncSound()};
 $('dismiss').onclick=()=>dialog.close();
-dialog.addEventListener('close',()=>{then=0;syncSound()});
-dialog.onclick=e=>{const r=dialog.getBoundingClientRect();if(e.target===dialog && (e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom))dialog.close()};
+dialog.addEventListener('close',()=>{then=0;display.measureReset();syncSound()});
+for (const panel of [dialog,graphics]) {
+  panel.onclick=e=>{
+    const r=panel.getBoundingClientRect();
+    if(e.target===panel && (e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom))panel.close();
+  };
+}
 $('full').onclick=async()=>{
   try {if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}
   catch {showHint('Full screen unavailable')}
@@ -240,7 +241,14 @@ canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>pointer
 window.onblur=()=>{keys.clear();pointers.clear()};
 window.onkeyup=e=>keys.delete(e.code);
 window.onkeydown=e=>{
-  if (!sim||dialog.open||e.metaKey||e.ctrlKey||e.altKey||e.target instanceof HTMLSelectElement)return;
+  if (!display||dialog.open||e.metaKey||e.ctrlKey||e.altKey)return;
+  if (e.code==='KeyG' && !e.repeat) {
+    if(graphics.open) graphics.close();
+    else $('settings').click();
+    e.preventDefault();return;
+  }
+  if(graphics.open)return;
+  if(e.target instanceof HTMLSelectElement && ['Space','Enter','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))return;
   if(e.code==='Space' && e.target instanceof HTMLButtonElement && e.target.matches(':focus-visible')) return;
   if(['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','ShiftLeft','ShiftRight','ArrowLeft','ArrowRight','ArrowDown','ArrowUp'].includes(e.code)){
     keys.add(e.code);e.preventDefault();return;
@@ -270,15 +278,6 @@ function fly(dt) {
   dirty=true;
 }
 
-function outputSize() {
-  const width=canvas.clientWidth,height=canvas.clientHeight;
-  const quality=$('quality').value;
-  const maxPixels=quality==='high'?3686400:quality==='low'?518400:window.innerWidth<750?1050000:2073600;
-  const scale=Math.min(window.devicePixelRatio||1,Math.sqrt(maxPixels/(width*height)),4096/Math.max(width,height));
-  const w=Math.max(2,Math.round(width*scale)),h=Math.max(2,Math.round(height*scale));
-  if (canvas.width!==w || canvas.height!==h) {canvas.width=w;canvas.height=h}
-  return [Math.round(w*frameScale),Math.round(h*frameScale)];
-}
 function animate(now) {
   if (stopped) return;
   try {
@@ -293,19 +292,14 @@ function animate(now) {
         const count=shot==='crew'?Number($('workers').value):0;
         const cue=Number($('cue').value);
         const intro=actor && !close && cue!==0;
-        const flags=Number(night)+(actor&&close?2:0)+(intro?12:0)+(shot==='booth'?16*Number($('card').value):0)+(wet?0:64);
-        if (dt && $('quality').value==='auto') {
-          frameAverage+=dt;
-          if(++frames>=75) {
-            const avg=frameAverage/frames;
-            if (avg>.030) frameScale=Math.max(.6,frameScale-.1);
-            else if(avg<.019) frameScale=Math.min(1,frameScale+.05);
-            frames=0;frameAverage=0;
-          }
-        }
-        const [w,h]=outputSize();
+        const prefs=display.prefs;
+        const hideMirror=intro||prefs.reflections==='off';
+        const flags=Number(night)+(actor&&close?2:0)+(hideMirror?4:0)+(intro?8:0)+
+          (shot==='booth'?16*Number($('card').value):0)+(prefs.wetFloor?0:64);
+        display.measure(now,paused);
+        const [w,h]=display.outputSize();
         const s=sim.update(cameras[shot],cue,count,flags,time,dt,w/h,zoom);
-        render(s,w,h);
+        render(s,w,h,prefs);
         $('home').classList.toggle('active',s.flying||zoom!==1);
         dirty=false;
       }
@@ -322,8 +316,8 @@ function failed(e) {
   $('status').textContent=e.message?.startsWith('WebGL') ? e.message :
     'The workshop could not start. Please reload in a recent browser with graphics acceleration enabled.';
 }
-document.addEventListener('visibilitychange',()=>{then=0;keys.clear();syncSound()});
-window.addEventListener('resize',()=>{dirty=true;frames=0;frameAverage=0});
+document.addEventListener('visibilitychange',()=>{then=0;keys.clear();display?.measureReset();syncSound()});
+window.addEventListener('resize',()=>{dirty=true;display?.refreshSizes()});
 canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();failed(Error('WebGL paused. Reload to restore the workshop.'))});
 
 async function start() {
@@ -331,7 +325,7 @@ async function start() {
   if(!gl)throw Error('WebGL 2 is required. Try a recent browser with graphics acceleration enabled.');
   let received=0;
   async function asset(file,compressed=false){
-    const resp=await fetch('./'+file+'?v=ca5c3091241b');
+    const resp=await fetch('./'+file+'?v=e39e12e01831');
     if(!resp.ok)throw Error(file+' '+resp.status);
     const body=resp.body.pipeThrough(new TransformStream({
       transform(chunk,controller) {
@@ -347,6 +341,7 @@ async function start() {
   sim=await simulation(code,rig);
   $('status').textContent='Preparing lights and materials…';
   render=await renderer(gl,hall,surfaces,sim.capacity,p=>$('load').value=70+28*p);
+  display=settings(gl,canvas,updateUI,params.has('dry'));
   if (shot==='crew')time=5;
   updateUI();
   $('load').value=100;
