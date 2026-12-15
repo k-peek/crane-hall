@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101317">
+<meta name="description" content="An interactive robot workshop. Follow the inspector, see the moving gantry, or break open the transfer bay. Running in your browser with Odin and WebAssembly.">
+<meta property="og:title" content="Crane Hall · Enigmatic">
+<meta property="og:description" content="Move through a working machine hall in real time. Meet the crew and open a route through the transfer bay.">
+<link rel="icon" type="image/svg+xml" href="./icon.svg">
+<link rel="stylesheet" href="./style.css?v=ca5c3091241b">
+<title>Crane Hall · Enigmatic</title>
+</head>
+<body>
+<canvas id="scene" tabindex="0" aria-label="Interactive Crane Hall. Drag to look around. Move with W, A, S and D. Press the question mark key for controls."></canvas>
+<main id="hud" hidden>
+  <header>
+    <div class="brand"><img src="./icon.svg" alt=""><div><small>ENIGMATIC</small><h1>Crane Hall</h1></div></div>
+    <div class="bar tools">
+      <button id="light" aria-label="Switch to night" title="Switch to night (N)"></button>
+      <button id="share" aria-label="Copy link" title="Copy link to this view"></button>
+      <button id="help" aria-label="Controls" title="Controls (?)"></button>
+      <button id="full" aria-label="Full screen" title="Full screen (F)"></button>
+    </div>
+  </header>
+  <div id="hint" role="status"></div>
+  <footer>
+    <div class="bar actions">
+      <button id="play" title="Pause (Space)" aria-label="Pause"></button>
+      <span class="rule"></span>
+      <label class="picker" id="cueLabel"><span id="cueIcon"></span><select id="cue" aria-label="Robot animation">
+        <option value="1">Standby</option><option value="0">Patrol</option><option value="2">Inspect</option><option value="3">Dance</option><option value="4">Idle</option>
+      </select></label>
+      <button id="closeup" title="Close-up (C)" aria-label="Close-up"></button>
+      <button id="break" hidden>Open hatch</button>
+      <button id="volume" hidden title="Enable sound" aria-label="Enable sound"></button>
+      <label class="picker" id="crewLabel" hidden><select id="workers" aria-label="Number of crew">
+        <option value="8">8 crew</option><option value="24" selected>24 crew</option><option value="48">48 crew</option><option value="96">96 crew</option>
+      </select></label>
+      <label class="picker" id="cardLabel" hidden><select id="card" aria-label="Booth panel">
+        <option value="0">White</option><option value="1">Red</option><option value="2">Blue</option>
+      </select></label>
+      <button id="rain" hidden title="Toggle rainwater (R)"></button>
+    </div>
+    <nav class="bar" aria-label="Cameras">
+      <button data-shot="inspector">Inspector</button>
+      <button data-shot="gantry">Gantry</button>
+      <button data-shot="crew">Crew</button>
+      <button data-shot="transfer">Transfer</button>
+      <button id="more" aria-haspopup="true" aria-expanded="false" aria-controls="views">More</button>
+      <div id="views" class="bar" hidden>
+        <button data-shot="overhead">Overhead</button>
+        <button data-shot="bench">West bench</button>
+        <button data-shot="loading">Loading bay</button>
+        <button data-shot="floor">Reflections</button>
+        <button data-shot="street">South apron</button>
+        <button data-shot="booth">Color booth</button>
+      </div>
+    </nav>
+    <div class="bar options">
+      <button id="home" title="Reset camera (Esc)" aria-label="Reset camera"></button>
+      <button id="hide" title="Hide controls (H)" aria-label="Hide controls"></button>
+    </div>
+  </footer>
+</main>
+<button id="reveal" hidden aria-label="Show controls" title="Show controls (H)"></button>
+<aside id="splash">
+  <img src="./icon.svg" alt="" width="54" height="54">
+  <h2>Crane Hall</h2>
+  <progress id="load" aria-label="Loading Crane Hall" max="100" value="0"></progress>
+  <p id="status" role="status">Starting the workshop…</p>
+  <button id="retry" onclick="location.reload()" hidden>Try again</button>
+  <noscript>Please enable JavaScript to run Crane Hall.</noscript>
+</aside>
+<dialog id="controls" aria-labelledby="controlTitle">
+  <button id="dismiss" aria-label="Close controls" title="Close"></button>
+  <small>CRANE HALL</small>
+  <h2 id="controlTitle">Controls</h2>
+  <p>Follow the inspector on patrol, switch to the crew for a group dance, or open the transfer bay wall to change the cart’s route.</p>
+  <dl>
+    <dt>Look around</dt><dd>Drag</dd>
+    <dt>Zoom</dt><dd>Scroll or pinch</dd>
+    <dt>Move / rise / descend</dt><dd>W A S D &nbsp; / &nbsp; E Q</dd>
+    <dt>Return to camera</dt><dd>Esc</dd>
+    <dt>Pause or resume</dt><dd>Space</dd>
+    <dt>Change view</dt><dd>1 – 9, 0</dd>
+    <dt>Next action</dt><dd>X</dd>
+    <dt>Night / wet floor</dt><dd>N &nbsp; / &nbsp; R</dd>
+    <dt>Hide controls</dt><dd>H</dd>
+  </dl>
+  <label class="quality">Render quality<select id="quality"><option value="auto">Automatic</option><option value="low">Performance</option><option value="high">High</option></select></label>
+  <p class="about">Odin · WebAssembly · WebGL 2 <a href="./credits.html" target="_blank" rel="noopener">Credits ↗</a></p>
+</dialog>
+<script type="module" src="./main.js?v=ca5c3091241b"></script>
+</body>
+</html>
